@@ -60,10 +60,11 @@
         <div class="field"><label for="fStart">Стартова ціна, ₴</label><input class="input" id="fStart" type="number" min="0" step="1" required></div>
         <div class="field"><label for="fMin">Мінімальний крок, ₴</label><input class="input" id="fMin" type="number" min="1" step="1" required></div>
         <div class="field"><label for="fMax">Макс. підвищення за раз, ₴</label><input class="input" id="fMax" type="number" min="1" step="1" required></div>
+        <div class="field"><label for="fStarts">Початок ставок</label><input class="input" id="fStarts" type="datetime-local"></div>
         <div class="field"><label for="fEnds">Завершення</label><input class="input" id="fEnds" type="datetime-local" required></div>
         <div class="field"><label for="fSnipe">Подовження, хв</label><input class="input" id="fSnipe" type="number" min="0" max="30" step="1"></div>
       </div>
-      <p class="hint">Макс. підвищення не дає одним кліком підняти ціну в рази. «Подовження»: якщо ставку зроблено в останні N хвилин, лот подовжується до N хвилин від цієї ставки (0 — вимкнено). Час завершення — за годинником вашого пристрою.</p>
+      <p class="hint">Макс. підвищення не дає одним кліком підняти ціну в рази. «Подовження»: якщо ставку зроблено в останні N хвилин, лот подовжується до N хвилин від цієї ставки (0 — вимкнено). «Початок ставок»: до цього часу лот видно учасникам з таймером до старту, але ставки не приймаються (порожнє поле — ставки одразу). Новий лот отримує час початку й завершення з попереднього, тож лоти одного аукціону зручно додавати поспіль. Час — за годинником вашого пристрою.</p>
       <label class="check" style="margin-top:8px"><input type="checkbox" id="fHidden"><span>Приховати лот від учасників (чернетка)</span></label>
       <p class="err-text" id="lotErr" hidden></p>
       <div class="actions-row" style="margin-top:16px">

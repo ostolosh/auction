@@ -90,6 +90,8 @@ details.rules li { margin: 4px 0; }
 .badge.live::before, .badge.soon::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--ok); }
 .badge.soon::before { background: var(--soon); }
 .badge.ended { background: var(--ink); color: var(--bg); }
+.badge.upcoming { background: var(--accent); color: var(--accent-ink); }
+.timer.upcoming { color: var(--accent-text); }
 .card-body { padding: 14px 16px 16px; display: grid; gap: 10px; flex: 1; }
 .card-title { font-weight: 600; font-size: 17px; line-height: 1.3; margin: 0; }
 .card-row { display: flex; justify-content: space-between; align-items: end; gap: 12px; margin-top: auto; }

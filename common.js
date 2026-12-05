@@ -88,11 +88,15 @@ export const prettyPhone = (p) => {
 export const maskedBidder = (name, tail) => `${name} · ••${tail || ""}`;
 
 // ---------- Лот ----------
+// target — момент, до якого йде таймер: початок (якщо лот ще не почався) або завершення
 export function lotState(lot) {
-  const left = ms(lot.endsAt) - now();
-  if (left <= 0) return { key: "ended", label: "Завершено", left };
-  if (left < 10 * 60 * 1000) return { key: "soon", label: "Скоро завершення", left };
-  return { key: "live", label: "Триває", left };
+  const start = ms(lot.startsAt);
+  if (start && start > now()) return { key: "upcoming", label: "Скоро старт", left: start - now(), target: start };
+  const end = ms(lot.endsAt);
+  const left = end - now();
+  if (left <= 0) return { key: "ended", label: "Завершено", left, target: end };
+  if (left < 10 * 60 * 1000) return { key: "soon", label: "Скоро завершення", left, target: end };
+  return { key: "live", label: "Триває", left, target: end };
 }
 
 // Мінімальна і максимальна можлива ставка зараз

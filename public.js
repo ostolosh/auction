@@ -59,9 +59,11 @@ function visibleLots() {
   return [...state.lots.values()]
     .filter((l) => !l.hidden)
     .sort((a, b) => {
-      const ea = lotState(a).key === "ended", eb = lotState(b).key === "ended";
-      if (ea !== eb) return ea ? 1 : -1;
-      return ea ? ms(b.endsAt) - ms(a.endsAt) : ms(a.endsAt) - ms(b.endsAt);
+      // Спершу ті, що тривають, потім майбутні, наприкінці завершені
+      const rank = { soon: 0, live: 0, upcoming: 1, ended: 2 };
+      const sa = lotState(a), sb = lotState(b);
+      if (rank[sa.key] !== rank[sb.key]) return rank[sa.key] - rank[sb.key];
+      return sa.key === "ended" ? sb.target - sa.target : sa.target - sb.target;
     });
 }
 
@@ -80,10 +82,10 @@ function renderGrid() {
         <h2 class="card-title">${esc(l.title)}</h2>
         <div class="card-row">
           <div><div class="k">${priceLabel}</div><div class="price">${money(l.leaderUid ? l.currentPrice : l.startPrice)}</div></div>
-          <div style="text-align:right"><div class="k">${st.key === "ended" ? "Завершено" : "До кінця"}</div>
-            <div class="timer ${st.key}" data-ends="${ms(l.endsAt)}">${st.key === "ended" ? fmtDate(ms(l.endsAt)) : fmtLeft(st.left)}</div></div>
+          <div style="text-align:right"><div class="k">${st.key === "ended" ? "Завершено" : st.key === "upcoming" ? "До початку" : "До кінця"}</div>
+            <div class="timer ${st.key}" data-ends="${st.target}">${st.key === "ended" ? fmtDate(ms(l.endsAt)) : fmtLeft(st.left)}</div></div>
         </div>
-        <div class="k">${l.bidCount ? `Ставок: ${l.bidCount}` : "Ставок ще немає"}</div>
+        <div class="k">${st.key === "upcoming" ? `Старт ${fmtDate(st.target)}` : l.bidCount ? `Ставок: ${l.bidCount}` : "Ставок ще немає"}</div>
       </div>
     </a>`;
   }).join("");
@@ -139,6 +141,7 @@ function renderPanel(lot) {
   const { min, max, hasLeader } = bidRange(lot);
   const iLead = hasLeader && lot.leaderUid === state.uid;
   const ended = st.key === "ended";
+  const upcoming = st.key === "upcoming";
 
   let status = "";
   let controls = "";
@@ -150,6 +153,11 @@ function renderPanel(lot) {
     controls = "";
   } else if (state.me === undefined) {
     controls = `<p class="hint">Завантаження…</p>`;
+  } else if (upcoming) {
+    status = `<div class="state info">Ставки приймаються з ${fmtDate(st.target)}. Зареєструватись можна вже зараз, щоб на старті не гаяти часу.</div>`;
+    controls = state.me
+      ? `<div class="me-box"><span>Ви зареєстровані як <b>${esc(state.me.name)}</b></span>${state.me.lastBidAt ? "" : `<a href="#" data-edit-me>Змінити дані</a>`}</div>`
+      : `<button class="btn primary block" type="button" data-register>Зареєструватись заздалегідь</button>`;
   } else if (state.me && state.me.blocked) {
     status = `<div class="state warn">Вашу участь в аукціоні призупинено організатором. Зателефонуйте: ${esc(CONFIG.contactPhone)}.</div>`;
   } else {
@@ -186,7 +194,7 @@ function renderPanel(lot) {
 
   const leaderLine = hasLeader
     ? `<div class="leader">Лідирує: <b>${esc(maskedBidder(lot.leaderName, lot.leaderPhoneTail))}</b>${iLead ? " (ви)" : ""}</div>`
-    : `<div class="leader">Ставок ще немає — будьте першим.</div>`;
+    : upcoming ? "" : `<div class="leader">Ставок ще немає — будьте першим.</div>`;
 
   const history = state.bids.length ? `
     <div class="history"><h2>Історія ставок</h2><ol>${state.bids.map((b) => `
@@ -201,8 +209,8 @@ function renderPanel(lot) {
     <h1>${esc(lot.title)}</h1>
     <div class="stats">
       <div class="stat"><span class="k">${ended ? (hasLeader ? "Фінальна ціна" : "Стартова ціна") : hasLeader ? "Поточна ставка" : "Стартова ціна"}</span><span class="price">${money(hasLeader ? lot.currentPrice : lot.startPrice)}</span></div>
-      <div class="stat"><span class="k">${ended ? "Завершено" : "До завершення"}</span><span class="timer ${st.key}" data-ends="${ms(lot.endsAt)}">${ended ? "—" : fmtLeft(st.left)}</span></div>
-      <div class="stat wide"><span class="k">Старт ${money(lot.startPrice)} · крок від ${money(lot.minStep)} · ${ended ? "завершився" : "завершення"} ${fmtDate(ms(lot.endsAt))}${lot.antiSnipeSec && !ended ? ` · ставка в останні ${Math.round(lot.antiSnipeSec / 60)} хв подовжує час` : ""}</span></div>
+      <div class="stat"><span class="k">${ended ? "Завершено" : upcoming ? "До початку" : "До завершення"}</span><span class="timer ${st.key}" data-ends="${st.target}">${ended ? "—" : fmtLeft(st.left)}</span></div>
+      <div class="stat wide"><span class="k">Старт ${money(lot.startPrice)} · крок від ${money(lot.minStep)}${ms(lot.startsAt) ? ` · початок ${fmtDate(ms(lot.startsAt))}` : ""} · ${ended ? "завершився" : "завершення"} ${fmtDate(ms(lot.endsAt))}${lot.antiSnipeSec && !ended ? ` · ставка в останні ${Math.round(lot.antiSnipeSec / 60)} хв подовжує час` : ""}</span></div>
     </div>
     ${leaderLine}
     ${status}
@@ -219,7 +227,7 @@ function tick() {
   document.querySelectorAll("[data-ends]").forEach((el) => {
     const left = +el.dataset.ends - now();
     if (left > 0) el.textContent = fmtLeft(left);
-    el.classList.toggle("soon", left > 0 && left < 10 * 60 * 1000);
+    el.classList.toggle("soon", !el.classList.contains("upcoming") && left > 0 && left < 10 * 60 * 1000);
   });
   for (const l of state.lots.values()) {
     const k = lotState(l).key;
@@ -270,6 +278,7 @@ async function placeBid(lot, amount) {
       const L = ls.data(), me = msnap.data();
       if (me.blocked) throw new UserError("Вашу участь призупинено організатором.");
       const end = ms(L.endsAt);
+      if (ms(L.startsAt) > now()) throw new UserError(`Ставки приймаються з ${fmtDate(ms(L.startsAt))}.`);
       if (end <= now()) throw new UserError("Час для ставок за цим лотом вичерпано.");
       if (L.leaderUid === state.uid) throw new UserError("Ваша ставка вже лідирує.");
       const r = bidRange(L);
@@ -313,6 +322,7 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-bid]");
   if (b) { askBid(+b.dataset.bid); return; }
   if (e.target.closest("[data-edit-me]")) { e.preventDefault(); openReg(); return; }
+  if (e.target.closest("[data-register]")) { state.pending = null; openReg(); return; }
   if (e.target.closest("[data-close]")) { e.target.closest("dialog").close(); }
 });
 document.addEventListener("submit", (e) => {

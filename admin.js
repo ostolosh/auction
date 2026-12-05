@@ -73,7 +73,7 @@ function dupPhones() {
 function renderAll() { renderLots(); renderResults(); renderBidders(); }
 
 function sortedLots() {
-  return [...S.lots.values()].sort((a, b) => ms(a.endsAt) - ms(b.endsAt));
+  return [...S.lots.values()].sort((a, b) => (ms(a.startsAt) - ms(b.startsAt)) || (ms(a.endsAt) - ms(b.endsAt)));
 }
 
 function renderLots() {
@@ -93,8 +93,8 @@ function renderLots() {
       <div>
         <h3>${esc(l.title)} ${l.hidden ? `<span class="tag">приховано</span>` : ""}</h3>
         <div class="meta">
-          <span>${st.key === "ended" ? "Завершено" : "Триває"} · <b data-ends="${ms(l.endsAt)}">${st.key === "ended" ? "—" : fmtLeft(st.left)}</b></span>
-          <span>до ${fmtDate(ms(l.endsAt))}</span>
+          <span>${{ ended: "Завершено", upcoming: "Ще не почався, старт через" }[st.key] || "Триває"} · <b data-ends="${st.target}">${st.key === "ended" ? "—" : fmtLeft(st.left)}</b></span>
+          <span>${ms(l.startsAt) ? `з ${fmtDate(ms(l.startsAt))} ` : ""}до ${fmtDate(ms(l.endsAt))}</span>
           <span>старт ${money(l.startPrice)} · крок ${money(l.minStep)}…${money(l.maxStep)}</span>
           <span>ставок: ${bids.filter((b) => !b.cancelled).length}${bids.some((b) => b.cancelled) ? ` (+${bids.filter((b) => b.cancelled).length} анульов.)` : ""}</span>
         </div>
@@ -264,7 +264,11 @@ async function openForm(id) {
   $("#fStart").value = l?.startPrice ?? "";
   $("#fMin").value = l?.minStep ?? D.minStep;
   $("#fMax").value = l?.maxStep ?? D.minStep * D.maxStepMultiplier;
-  $("#fEnds").value = toLocalInput(l ? ms(l.endsAt) : now() + 3 * 86400000);
+  // Для нового лота підставляємо час початку й завершення з останнього створеного лота
+  const prev = l ? null : [...S.lots.values()].sort((a, b) => ms(b.createdAt) - ms(a.createdAt))[0];
+  const startMs = l ? ms(l.startsAt) : prev && ms(prev.startsAt) > now() ? ms(prev.startsAt) : 0;
+  $("#fStarts").value = startMs ? toLocalInput(startMs) : "";
+  $("#fEnds").value = toLocalInput(l ? ms(l.endsAt) : prev && ms(prev.endsAt) > now() ? ms(prev.endsAt) : now() + 3 * 86400000);
   $("#fSnipe").value = l ? Math.round((l.antiSnipeSec || 0) / 60) : D.antiSnipeMin;
   $("#fHidden").checked = Boolean(l?.hidden);
   $("#lotErr").hidden = true;
@@ -330,6 +334,7 @@ $("#lotForm").addEventListener("submit", async (e) => {
   const minStep = Math.round(+$("#fMin").value);
   const maxStep = Math.round(+$("#fMax").value);
   const endsMs = new Date($("#fEnds").value).getTime();
+  const startsMs = $("#fStarts").value ? new Date($("#fStarts").value).getTime() : 0;
   const antiSnipeSec = Math.max(0, Math.round(+$("#fSnipe").value || 0)) * 60;
   const hidden = $("#fHidden").checked;
   if (!title) return err("Вкажіть назву лота.");
@@ -337,6 +342,7 @@ $("#lotForm").addEventListener("submit", async (e) => {
   if (!(minStep >= 1)) return err("Мінімальний крок має бути щонайменше 1.");
   if (!(maxStep >= minStep)) return err("Макс. підвищення має бути не менше мінімального кроку.");
   if (!endsMs) return err("Вкажіть час завершення.");
+  if (startsMs && startsMs >= endsMs) return err("Початок має бути раніше за завершення.");
 
   const { fs, db } = S.fb;
   const btn = $("#saveLot");
@@ -345,7 +351,7 @@ $("#lotForm").addEventListener("submit", async (e) => {
     const photos = await fitPhotos(S.photos);
     const cover = photos[0] ? await shrink(photos[0], 560, 0.72) : null;
     const batch = fs.writeBatch(db);
-    const base = { title, description, startPrice, minStep, maxStep, antiSnipeSec, hidden, cover, photoCount: photos.length, endsAt: fs.Timestamp.fromMillis(endsMs) };
+    const base = { title, description, startPrice, minStep, maxStep, antiSnipeSec, hidden, cover, photoCount: photos.length, endsAt: fs.Timestamp.fromMillis(endsMs), startsAt: startsMs ? fs.Timestamp.fromMillis(startsMs) : null };
     let id = S.editing;
     if (id === "new") {
       const ref = fs.doc(fs.collection(db, "lots"));

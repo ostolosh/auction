@@ -76,6 +76,8 @@ service cloud.firestore {
         return request.auth != null
           && o.get('hidden', false) == false
           && request.time < o.endsAt
+          // Ставки приймаються лише після початку аукціону
+          && (o.get('startsAt', null) == null || request.time >= o.startsAt)
           && n.diff(o).affectedKeys().hasOnly(['currentPrice', 'bidCount', 'leaderUid', 'leaderName', 'leaderPhoneTail', 'lastBidAt', 'endsAt'])
           // Ставка — наступна за номером
           && n.bidCount == o.bidCount + 1
