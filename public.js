@@ -27,7 +27,7 @@ $("#brand").textContent = CONFIG.brand || "Онлайн-аукціон";
 $("#subtitle").textContent = CONFIG.subtitle;
 const cd = CONFIG.bidCooldownSec;
 $("#rulesList").innerHTML = [
-  "Щоб робити ставки, вкажіть ім'я та номер телефону. Їх бачить лише організатор.",
+  "Щоб робити ставки, вкажіть ім'я та номер телефону. Їх бачить лише організатор. Один номер телефону — один учасник.",
   "Кожна наступна ставка має бути більшою за попередню щонайменше на мінімальний крок лота.",
   "Підняти ціну одразу занадто високо не можна: для кожного лота є максимальне підвищення за одну ставку.",
   "Не можна перебивати власну ставку, поки вона лідирує.",
@@ -370,15 +370,28 @@ $("#regForm").addEventListener("submit", async (e) => {
   $("#regSubmit").disabled = true;
   try {
     const data = { name, phone, phoneTail: phone.slice(-2) };
-    if (state.me) await fs.updateDoc(ref, data);
-    else await fs.setDoc(ref, { ...data, createdAt: fs.serverTimestamp(), lastBidAt: null });
+    const batch = fs.writeBatch(db);
+    const phoneRef = fs.doc(db, "phones", phone);
+    const claim = { uid: state.uid, createdAt: fs.serverTimestamp() };
+    if (state.me) {
+      batch.update(ref, data);
+      if (state.me.phone !== phone) {
+        batch.delete(fs.doc(db, "phones", state.me.phone));
+        batch.set(phoneRef, claim);
+      }
+    } else {
+      batch.set(ref, { ...data, createdAt: fs.serverTimestamp(), lastBidAt: null });
+      batch.set(phoneRef, claim);
+    }
+    await batch.commit();
     state.me = { ...(state.me || {}), ...data, lastBidAt: state.me?.lastBidAt ?? null };
     $("#regDlg").close();
     toast("Дані збережено.");
     if (state.pending) { const a = state.pending; state.pending = null; askBid(a); }
   } catch (ex) {
     console.error(ex);
-    err("Не вдалося зберегти. Перевірте інтернет і спробуйте ще раз.");
+    if (ex?.code === "permission-denied") err(`Цей номер уже зареєстровано іншим учасником. Якщо це ваш номер (наприклад, ви раніше реєструвались з іншого пристрою), зателефонуйте організатору: ${CONFIG.contactPhone}.`);
+    else err("Не вдалося зберегти. Перевірте інтернет і спробуйте ще раз.");
   } finally {
     $("#regSubmit").disabled = false;
   }

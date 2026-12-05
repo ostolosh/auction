@@ -11,6 +11,8 @@ const S = {
   bids: new Map(),      // lotId -> [ставки]
   bidSubs: new Map(),   // lotId -> unsubscribe
   bidders: new Map(),   // uid -> профіль
+  phones: null,         // номер -> uid власника (реєстр «один номер — один учасник»)
+  claimTried: new Set(),
   open: new Set(),      // лоти з розгорнутою таблицею ставок
   editing: null,        // id лота, що редагується, або "new"
   photos: [],           // фото у формі (data URL)
@@ -53,17 +55,37 @@ function startData() {
   }, (e) => { console.error(e); notice("Немає доступу до бази. Перевірте, що ваша пошта вказана у firestore.rules.", true); }));
   S.unsubs.push(fs.onSnapshot(fs.collection(db, "bidders"), (snap) => {
     S.bidders = new Map(snap.docs.map((d) => [d.id, { uid: d.id, ...d.data() }]));
+    claimLegacyPhones();
     renderAll();
+  }, (e) => console.error(e)));
+  S.unsubs.push(fs.onSnapshot(fs.collection(db, "phones"), (snap) => {
+    S.phones = new Map(snap.docs.map((d) => [d.id, d.data().uid]));
+    claimLegacyPhones();
+    renderBidders();
   }, (e) => console.error(e)));
 }
 function stopData() {
   S.unsubs.forEach((u) => u()); S.unsubs = [];
   S.bidSubs.forEach((u) => u()); S.bidSubs.clear();
-  S.lots.clear(); S.bids.clear(); S.bidders.clear();
+  S.lots.clear(); S.bids.clear(); S.bidders.clear(); S.phones = null;
 }
 
 // ---------- Відображення ----------
 const phoneLink = (p) => p ? `<a href="tel:${esc(p)}">${esc(prettyPhone(p))}</a>` : "—";
+// Учасники, що зареєструвались до появи реєстру номерів: закріплюємо номер за найпершим з них
+function claimLegacyPhones() {
+  if (!S.phones || !S.bidders.size) return;
+  const { fs, db } = S.fb;
+  const list = [...S.bidders.values()].sort((a, b) => ms(a.createdAt) - ms(b.createdAt));
+  const seen = new Set();
+  for (const b of list) {
+    if (!b.phone || S.phones.has(b.phone) || seen.has(b.phone) || S.claimTried.has(b.phone)) continue;
+    seen.add(b.phone);
+    S.claimTried.add(b.phone);
+    fs.setDoc(fs.doc(db, "phones", b.phone), { uid: b.uid, createdAt: fs.serverTimestamp() }).catch((e) => console.error(e));
+  }
+}
+
 function dupPhones() {
   const c = new Map();
   for (const b of S.bidders.values()) c.set(b.phone, (c.get(b.phone) || 0) + 1);
@@ -158,7 +180,8 @@ function renderBidders() {
       <td>${phoneLink(b.phone)} ${dup.get(b.phone) > 1 ? `<span class="tag">той самий номер ×${dup.get(b.phone)}</span>` : ""}</td>
       <td>${b.createdAt ? fmtTime(ms(b.createdAt)) : ""}</td>
       <td class="n">${bidsBy.get(b.uid) || 0}</td>
-      <td><button class="btn small" data-act="block" data-uid="${esc(b.uid)}">${b.blocked ? "Розблокувати" : "Заблокувати"}</button></td>
+      <td style="white-space:nowrap"><button class="btn small" data-act="block" data-uid="${esc(b.uid)}">${b.blocked ? "Розблокувати" : "Заблокувати"}</button>
+        ${S.phones?.get(b.phone) === b.uid ? `<button class="btn small" data-act="release" data-phone="${esc(b.phone)}" title="Дозволити зареєструвати цей номер на іншому пристрої">Звільнити номер</button>` : ""}</td>
     </tr>`).join("")}
   </table>`;
 }
@@ -199,6 +222,12 @@ document.addEventListener("click", async (e) => {
       if (!confirm(msg)) return;
       await setBidCancelled(id, b.dataset.bid, act === "cancel");
       toast(act === "cancel" ? "Ставку анульовано." : "Ставку відновлено.");
+    }
+    else if (act === "release") {
+      const phone = b.dataset.phone;
+      if (!confirm(`Звільнити номер ${prettyPhone(phone)}? Після цього з ним можна буде зареєструватись на іншому пристрої (наприклад, якщо учасник змінив телефон або очистив браузер). Старий профіль і його ставки залишаться.`)) return;
+      await fs.deleteDoc(fs.doc(db, "phones", phone));
+      toast("Номер звільнено.");
     }
     else if (act === "block") {
       const uid = b.dataset.uid;

@@ -19,6 +19,7 @@ service cloud.firestore {
 
     function bidderPath(uid) { return /databases/$(database)/documents/bidders/$(uid); }
     function lotPath(lotId) { return /databases/$(database)/documents/lots/$(lotId); }
+    function phonePath(phone) { return /databases/$(database)/documents/phones/$(phone); }
     function bidPath(lotId, seq) { return /databases/$(database)/documents/lots/$(lotId)/bids/$(string(seq)); }
 
     // ---------- Учасники: ім'я та телефон бачать лише сам учасник і адміністратор ----------
@@ -37,7 +38,9 @@ service cloud.firestore {
         && request.resource.data.keys().hasAll(['name', 'phone', 'phoneTail', 'createdAt', 'lastBidAt'])
         && validProfile(request.resource.data)
         && request.resource.data.createdAt == request.time
-        && request.resource.data.lastBidAt == null;
+        && request.resource.data.lastBidAt == null
+        // Номер закріплюється за учасником у тій самій операції (один номер — один учасник)
+        && getAfter(phonePath(request.resource.data.phone)).data.uid == uid;
 
       allow update: if isAdmin() || (
         request.auth != null && request.auth.uid == uid
@@ -46,7 +49,10 @@ service cloud.firestore {
           // Змінити ім'я/телефон можна лише до першої ставки
           (resource.data.lastBidAt == null
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'phoneTail'])
-            && validProfile(request.resource.data))
+            && validProfile(request.resource.data)
+            && (request.resource.data.phone == resource.data.phone
+                || (getAfter(phonePath(request.resource.data.phone)).data.uid == uid
+                    && !existsAfter(phonePath(resource.data.phone)))))
           ||
           // Позначка часу ставки: не частіше, ніж раз на cooldown()
           (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastBidAt'])
@@ -56,6 +62,22 @@ service cloud.firestore {
       );
 
       allow delete: if isAdmin();
+    }
+
+    // ---------- Реєстр номерів: один номер телефону — один учасник ----------
+    // Документ із номером як ID; повторно створити його не можна, тож другий акаунт з тим самим номером не зареєструється.
+    match /phones/{phone} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() || (request.auth != null
+        && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && getAfter(bidderPath(request.auth.uid)).data.phone == phone);
+      // Учасник звільняє свій старий номер, коли змінює його до першої ставки; адміністратор — будь-який
+      allow delete: if isAdmin() || (request.auth != null
+        && resource.data.uid == request.auth.uid
+        && getAfter(bidderPath(request.auth.uid)).data.phone != phone);
+      allow update: if isAdmin();
     }
 
     // ---------- Лоти ----------
