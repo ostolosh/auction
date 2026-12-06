@@ -102,6 +102,7 @@ function route() {
     if (state.unsubBids) { state.unsubBids(); state.unsubBids = null; }
     if (id && state.fb) subscribeBids(id);
     if (id && state.fb) loadMedia(id);
+    if (id) track(id);
     window.scrollTo(0, 0);
   }
   $("#listView").hidden = Boolean(id);
@@ -315,6 +316,25 @@ async function placeBid(lot, amount) {
 }
 class UserError extends Error {}
 
+// ---------- Статистика переглядів ----------
+// Пишеться в окрему колекцію views. Будь-яка помилка тут ігнорується і не впливає на ставки.
+const tracked = new Set();
+function track(key) {
+  try {
+    if (!state.fb || !state.uid || !key || tracked.has(key)) return;
+    tracked.add(key);
+    const { fs, db } = state.fb;
+    fs.setDoc(fs.doc(db, "views", key), { total: fs.increment(1) }, { merge: true }).catch(() => {});
+    const seenKey = `auction-seen-${state.uid}-${key}`;
+    let seen = false;
+    try { seen = localStorage.getItem(seenKey) === "1"; } catch { /* немає сховища */ }
+    if (!seen) {
+      fs.setDoc(fs.doc(db, "views", key, "visitors", state.uid), { at: fs.serverTimestamp() })
+        .then(() => { try { localStorage.setItem(seenKey, "1"); } catch { /* немає сховища */ } }, () => {});
+    }
+  } catch { /* статистика не критична */ }
+}
+
 // ---------- Дії користувача ----------
 document.addEventListener("click", (e) => {
   const ph = e.target.closest("[data-photo]");
@@ -428,6 +448,8 @@ route();
       state.uid = user ? user.uid : null;
       state.me = undefined;
       if (!user) { au.signInAnonymously(auth).catch((e) => { console.error(e); notice("Не вдалося підключитись до аукціону. Оновіть сторінку.", true); }); return; }
+      track("site");
+      if (state.openId) track(state.openId);
       unsubMe = fs.onSnapshot(fs.doc(db, "bidders", user.uid), (s) => {
         state.me = s.exists() ? s.data() : null;
         render();

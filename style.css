@@ -214,6 +214,11 @@ table.t { width: 100%; border-collapse: collapse; font-size: 14px; }
 table.t th, table.t td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 table.t th { color: var(--muted); font-weight: 500; }
 table.t tr.cancelled td { opacity: .5; text-decoration: line-through; }
-table.t td.n { text-align: right; white-space: nowrap; }
+table.t .n { text-align: right; white-space: nowrap; }
 .scroll { overflow-x: auto; }
 .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--warn-soft); color: var(--warn); font-weight: 600; text-decoration: none; }
+
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.kpi { background: var(--surface-2); border-radius: 12px; padding: 12px 14px; }
+.kpi b { display: block; font: 600 24px/1.15 var(--f-display); margin-top: 2px; }
+.bar { height: 6px; border-radius: 3px; background: var(--accent); min-width: 2px; }

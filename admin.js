@@ -11,6 +11,9 @@ const S = {
   bids: new Map(),      // lotId -> [ставки]
   bidSubs: new Map(),   // lotId -> unsubscribe
   bidders: new Map(),   // uid -> профіль
+  views: new Map(),     // ключ (site або id лота) -> кількість переглядів
+  visitors: new Map(),  // ключ -> кількість унікальних відвідувачів
+  statsAt: 0,
   phones: null,         // номер -> uid власника (реєстр «один номер — один учасник»)
   claimTried: new Set(),
   open: new Set(),      // лоти з розгорнутою таблицею ставок
@@ -51,6 +54,7 @@ function startData() {
       }));
     }
     for (const [id, un] of S.bidSubs) if (!S.lots.has(id)) { un(); S.bidSubs.delete(id); S.bids.delete(id); }
+    if ([...S.lots.keys()].some((id) => !S.visitors.has(id))) loadVisitors();
     renderAll();
   }, (e) => { console.error(e); notice("Немає доступу до бази. Перевірте, що ваша пошта вказана у firestore.rules.", true); }));
   S.unsubs.push(fs.onSnapshot(fs.collection(db, "bidders"), (snap) => {
@@ -58,6 +62,11 @@ function startData() {
     claimLegacyPhones();
     renderAll();
   }, (e) => console.error(e)));
+  S.unsubs.push(fs.onSnapshot(fs.collection(db, "views"), (snap) => {
+    S.views = new Map(snap.docs.map((d) => [d.id, d.data().total || 0]));
+    renderStats();
+  }, (e) => { console.error(e); S.statsDenied = true; renderStats(); }));
+  loadVisitors();
   S.unsubs.push(fs.onSnapshot(fs.collection(db, "phones"), (snap) => {
     S.phones = new Map(snap.docs.map((d) => [d.id, d.data().uid]));
     claimLegacyPhones();
@@ -67,7 +76,7 @@ function startData() {
 function stopData() {
   S.unsubs.forEach((u) => u()); S.unsubs = [];
   S.bidSubs.forEach((u) => u()); S.bidSubs.clear();
-  S.lots.clear(); S.bids.clear(); S.bidders.clear(); S.phones = null;
+  S.lots.clear(); S.bids.clear(); S.bidders.clear(); S.phones = null; S.statsDenied = false;
 }
 
 // ---------- Відображення ----------
@@ -92,7 +101,57 @@ function dupPhones() {
   return c;
 }
 
-function renderAll() { renderLots(); renderResults(); renderBidders(); }
+function renderAll() { renderLots(); renderResults(); renderBidders(); renderStats(); }
+
+// ---------- Статистика ----------
+// Унікальних відвідувачів рахує сервер (без завантаження самих записів)
+let visitorsLoading = false;
+async function loadVisitors() {
+  if (visitorsLoading) return;
+  visitorsLoading = true;
+  try { await loadVisitorsNow(); } finally { visitorsLoading = false; }
+}
+async function loadVisitorsNow() {
+  const { fs, db } = S.fb;
+  const keys = ["site", ...S.lots.keys()];
+  await Promise.all(keys.map(async (k) => {
+    try {
+      const c = await fs.getCountFromServer(fs.collection(db, "views", k, "visitors"));
+      S.visitors.set(k, c.data().count);
+    } catch (e) { console.error(e); S.visitors.set(k, 0); }
+  }));
+  S.statsAt = Date.now();
+  renderStats();
+}
+$("#statsRefresh").addEventListener("click", () => { if (S.fb) loadVisitors(); });
+
+function renderStats() {
+  const el = $("#stats");
+  if (!el || !S.fb) return;
+  if (S.statsDenied) { el.innerHTML = `<p class="hint">Статистика недоступна: оновіть правила у Firebase (Firestore → Rules, вміст файлу firestore.rules) і оновіть сторінку.</p>`; return; }
+  const n = (x) => new Intl.NumberFormat("uk-UA").format(x || 0);
+  const allBids = [...S.bids.values()].flat().filter((b) => !b.cancelled);
+  const rows = sortedLots().map((l) => {
+    const bids = (S.bids.get(l.id) || []).filter((b) => !b.cancelled);
+    return { l, views: S.views.get(l.id) || 0, visitors: S.visitors.get(l.id), bidders: new Set(bids.map((b) => b.uid)).size, bids: bids.length };
+  }).sort((a, b) => b.views - a.views || b.bids - a.bids);
+  const maxViews = Math.max(1, ...rows.map((r) => r.views));
+  el.innerHTML = `
+    <div class="kpis">
+      <div class="kpi"><span class="k">Перегляди аукціону</span><b>${n(S.views.get("site"))}</b></div>
+      <div class="kpi"><span class="k">Унікальні відвідувачі</span><b>${S.visitors.has("site") ? n(S.visitors.get("site")) : "…"}</b></div>
+      <div class="kpi"><span class="k">Зареєстровано учасників</span><b>${n(S.bidders.size)}</b></div>
+      <div class="kpi"><span class="k">Ставок усього</span><b>${n(allBids.length)}</b></div>
+    </div>
+    ${rows.length ? `<div class="scroll"><table class="t">
+      <tr><th>Лот</th><th class="n">Перегляди</th><th class="n">Відвідувачі</th><th class="n">Учасники</th><th class="n">Ставки</th></tr>
+      ${rows.map((r) => `<tr>
+        <td>${esc(r.l.title)}<div class="bar" style="width:${Math.round((r.views / maxViews) * 100)}%;margin-top:4px"></div></td>
+        <td class="n">${n(r.views)}</td><td class="n">${r.visitors === undefined ? "…" : n(r.visitors)}</td>
+        <td class="n">${n(r.bidders)}</td><td class="n">${n(r.bids)}</td></tr>`).join("")}
+    </table></div>` : ""}
+    <p class="hint" style="margin-bottom:0">«Перегляди» — скільки разів відкривали сторінку (з повторами). «Відвідувачі» — скільки різних людей (пристроїв) заходило; оновлюється кнопкою «Оновити»${S.statsAt ? `, востаннє о ${fmtTime(S.statsAt)}` : ""}. «Учасники» — скільки людей зробили ставку. Статистика рахується з моменту оновлення сайту.</p>`;
+}
 
 function sortedLots() {
   return [...S.lots.values()].sort((a, b) => (ms(a.startsAt) - ms(b.startsAt)) || (ms(a.endsAt) - ms(b.endsAt)));

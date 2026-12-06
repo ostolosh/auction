@@ -144,6 +144,28 @@ service cloud.firestore {
       }
     }
 
+    // ---------- Статистика переглядів (окремо від лотів і ставок) ----------
+    // views/site — перегляди сторінки аукціону, views/{lotId} — перегляди лота.
+    // Лічильник можна лише збільшити на 1; бачить статистику тільки адміністратор.
+    match /views/{key} {
+      allow read: if isAdmin();
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['total'])
+        && request.resource.data.total == 1;
+      allow update: if request.auth != null
+        && request.resource.data.keys().hasOnly(['total'])
+        && request.resource.data.total == resource.data.total + 1;
+      allow delete: if isAdmin();
+
+      // Унікальні відвідувачі: один запис на відвідувача, змінити чи повторити його не можна
+      match /visitors/{uid} {
+        allow read, delete: if isAdmin();
+        allow create: if request.auth != null && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time;
+      }
+    }
+
     // ---------- Фото лотів (окремо, щоб не завантажувати їх при кожній ставці) ----------
     match /lotMedia/{lotId} {
       allow read: if true;
