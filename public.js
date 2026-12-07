@@ -29,6 +29,7 @@ $("#subtitle").textContent = CONFIG.subtitle;
 const cd = CONFIG.bidCooldownSec;
 $("#rulesList").innerHTML = [
   "Щоб робити ставки, вкажіть ім'я та номер телефону. Їх бачить лише організатор. Один номер телефону — один учасник.",
+  "Під час реєстрації придумайте PIN-код із 6 цифр. З номером телефону і цим PIN-кодом можна увійти з іншого телефону чи комп'ютера («Увійти» → «Вже реєструвались») і продовжити свої ставки. Не обирайте прості коди (000000, 111111, 123456, 654321) — сайт їх не прийме. Нікому не повідомляйте PIN: хто його знає, може ставити від вашого імені. Організатор PIN-коди не бачить; якщо забули — зателефонуйте організатору.",
   "Кожна наступна ставка має бути більшою за попередню щонайменше на мінімальний крок лота.",
   "Підняти ціну одразу занадто високо не можна: для кожного лота є максимальне підвищення за одну ставку.",
   "Не можна перебивати власну ставку, поки вона лідирує.",
@@ -56,6 +57,15 @@ function toast(msg) {
 }
 
 // ---------- Профіль учасника ----------
+// Повертає текст помилки або "" — PIN має бути з 6 цифр і не надто простим
+function pinProblem(pin) {
+  if (!/^\d{6}$/.test(pin)) return "PIN-код має містити рівно 6 цифр.";
+  if (/^(\d)\1{5}$/.test(pin)) return "PIN-код занадто простий: не використовуйте шість однакових цифр.";
+  const asc = "01234567890", desc = "09876543210";
+  if (asc.includes(pin) || desc.includes(pin)) return "PIN-код занадто простий: не використовуйте цифри підряд (123456, 654321).";
+  if (/^(\d\d)\1\1$/.test(pin) || /^(\d{3})\1$/.test(pin)) return "PIN-код занадто простий: не використовуйте повтори (121212, 123123).";
+  return "";
+}
 // Вхід з іншого пристрою: номер телефону + PIN. Технічно це акаунт Firebase «пошта + пароль»,
 // де пошта утворюється з номера, а пароль — PIN. Ідентифікатор учасника (uid) при цьому не змінюється.
 const pinEmail = (phone) => `${phone.replace(/\D/g, "")}@phone.${CONFIG.firebase.authDomain || "auction.local"}`;
@@ -447,7 +457,7 @@ $("#pinForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const err = (m) => { $("#pinErr").textContent = m; $("#pinErr").hidden = false; };
   const pin = $("#pinNew").value.trim();
-  if (!/^\d{6}$/.test(pin)) return err("PIN-код має містити рівно 6 цифр.");
+  if (pinProblem(pin)) return err(pinProblem(pin));
   if (pin !== $("#pinRepeat").value.trim()) return err("PIN-коди не збігаються.");
   if (!state.me) return err("Спершу зареєструйтесь.");
   $("#pinSubmit").disabled = true;
@@ -499,7 +509,7 @@ $("#regForm").addEventListener("submit", async (e) => {
   if (!phone) return err("Вкажіть правильний номер телефону, наприклад 096 123 45 67.");
   const pin = $("#regPin").value.trim();
   const isNew = !state.me;
-  if (isNew && !/^\d{6}$/.test(pin)) return err("Придумайте PIN-код рівно з 6 цифр.");
+  if (isNew && pinProblem(pin)) return err(pinProblem(pin));
   if (!$("#regAgree").checked) return err("Потрібно погодитись з умовами.");
   if (!isNew && hasPin() && phone !== state.me.phone) return err("Номер не можна змінити після встановлення PIN-коду. Зверніться до організатора.");
   const { fs, db } = state.fb;
