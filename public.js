@@ -59,14 +59,19 @@ function toast(msg) {
 // Вхід з іншого пристрою: номер телефону + PIN. Технічно це акаунт Firebase «пошта + пароль»,
 // де пошта утворюється з номера, а пароль — PIN. Ідентифікатор учасника (uid) при цьому не змінюється.
 const pinEmail = (phone) => `${phone.replace(/\D/g, "")}@phone.${CONFIG.firebase.authDomain || "auction.local"}`;
-const hasPin = () => Boolean(state.user && !state.user.isAnonymous);
+const hasPin = () => Boolean(state.user?.email && state.user.email.endsWith(`@phone.${CONFIG.firebase.authDomain || "auction.local"}`));
+// Браузер, де раніше входили в адмін-панель (до розділення входів): тут учасник працює під акаунтом адміністратора
+const isAdminSession = () => Boolean(state.user && !state.user.isAnonymous && !hasPin());
 
 function meBox(verb = "берете участь") {
   if (!state.me) return "";
   const links = [];
   if (!state.me.lastBidAt) links.push(`<a href="#" data-edit-me>Змінити дані</a>`);
-  links.push(hasPin() ? `<a href="#" data-logout>Вийти</a>` : `<a href="#" data-set-pin>Встановити PIN для входу з інших пристроїв</a>`);
-  return `<div class="me-box"><span>Ви ${verb} як <b>${esc(state.me.name)}</b></span><span class="me-links">${links.join("")}</span></div>`;
+  links.push(hasPin() || isAdminSession() ? `<a href="#" data-logout>Вийти</a>` : `<a href="#" data-set-pin>Встановити PIN для входу з інших пристроїв</a>`);
+  const note = isAdminSession()
+    ? `<p class="hint" style="margin:0">На цьому пристрої ви увійшли під акаунтом адміністратора, тому PIN тут встановити не можна. Щоб брати участь як звичайний учасник з PIN-кодом, натисніть «Вийти» і зареєструйтесь знову (в адмін-панелі спершу натисніть «Звільнити номер» для свого номера).</p>`
+    : "";
+  return `<div class="me-box"><span>Ви ${verb} як <b>${esc(state.me.name)}</b></span><span class="me-links">${links.join("")}</span></div>${note}`;
 }
 const loginHint = `<p class="hint" style="margin:0">Перед першою ставкою потрібно вказати ім'я та телефон. Вже реєструвались на іншому пристрої? <a href="#" data-login>Увійти</a></p>`;
 
@@ -571,6 +576,8 @@ route();
       if (state.openId) track(state.openId);
       unsubMe = fs.onSnapshot(fs.doc(db, "bidders", user.uid), (s) => {
         state.me = s.exists() ? s.data() : null;
+        // Акаунт адміністратора без профілю учасника: повертаємось до звичайного анонімного учасника
+        if (!state.me && isAdminSession()) { au.signOut(auth); return; }
         render();
       }, () => { state.me = null; render(); });
     });

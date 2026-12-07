@@ -8,7 +8,8 @@ export const configured = Boolean(CONFIG.firebase.apiKey && CONFIG.firebase.proj
 
 export let fb = null; // { app, auth, db, fs: firestore module, au: auth module }
 
-export async function initFirebase() {
+// name: окремий екземпляр для адмін-панелі, щоб її вхід не підміняв акаунт учасника на тому ж пристрої
+export async function initFirebase(name) {
   if (!configured) return null;
   let mods, lastErr;
   for (const v of FB_VERSIONS) {
@@ -20,7 +21,7 @@ export async function initFirebase() {
   }
   if (!mods) throw lastErr;
   const [appMod, au, fs] = mods;
-  const app = appMod.initializeApp(CONFIG.firebase);
+  const app = name ? appMod.initializeApp(CONFIG.firebase, name) : appMod.initializeApp(CONFIG.firebase);
   const auth = au.getAuth(app);
   const db = fs.getFirestore(app);
   if (window.__AUCTION_EMULATOR__) {

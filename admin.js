@@ -467,7 +467,7 @@ $("#lotForm").addEventListener("submit", async (e) => {
   if (!configured) { notice("Спершу заповніть <code>auction/config.js</code> — див. <code>auction/README.md</code>.", true); return; }
   try {
     await syncClock();
-    S.fb = await initFirebase();
+    S.fb = await initFirebase("admin");
   } catch (e) {
     console.error(e);
     notice("Не вдалося підключитись до Firebase. Перевірте налаштування в <code>config.js</code> і оновіть сторінку.", true);
