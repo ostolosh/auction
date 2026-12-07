@@ -8,6 +8,7 @@ const $ = (s) => document.querySelector(s);
 const state = {
   fb: null,
   uid: null,
+  user: null,
   me: undefined,      // профіль учасника: undefined — ще завантажується, null — не зареєстрований
   lots: new Map(),
   lotsLoaded: false,
@@ -53,6 +54,21 @@ function toast(msg) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), 4000);
 }
+
+// ---------- Профіль учасника ----------
+// Вхід з іншого пристрою: номер телефону + PIN. Технічно це акаунт Firebase «пошта + пароль»,
+// де пошта утворюється з номера, а пароль — PIN. Ідентифікатор учасника (uid) при цьому не змінюється.
+const pinEmail = (phone) => `${phone.replace(/\D/g, "")}@phone.${CONFIG.firebase.authDomain || "auction.local"}`;
+const hasPin = () => Boolean(state.user && !state.user.isAnonymous);
+
+function meBox(verb = "берете участь") {
+  if (!state.me) return "";
+  const links = [];
+  if (!state.me.lastBidAt) links.push(`<a href="#" data-edit-me>Змінити дані</a>`);
+  links.push(hasPin() ? `<a href="#" data-logout>Вийти</a>` : `<a href="#" data-set-pin>Встановити PIN для входу з інших пристроїв</a>`);
+  return `<div class="me-box"><span>Ви ${verb} як <b>${esc(state.me.name)}</b></span><span class="me-links">${links.join("")}</span></div>`;
+}
+const loginHint = `<p class="hint" style="margin:0">Перед першою ставкою потрібно вказати ім'я та телефон. Вже реєструвались на іншому пристрої? <a href="#" data-login>Увійти</a></p>`;
 
 // ---------- Список лотів ----------
 function visibleLots() {
@@ -157,8 +173,9 @@ function renderPanel(lot) {
   } else if (upcoming) {
     status = `<div class="state info">Ставки приймаються з ${fmtDate(st.target)}. Зареєструватись можна вже зараз, щоб на старті не гаяти часу.</div>`;
     controls = state.me
-      ? `<div class="me-box"><span>Ви зареєстровані як <b>${esc(state.me.name)}</b></span>${state.me.lastBidAt ? "" : `<a href="#" data-edit-me>Змінити дані</a>`}</div>`
-      : `<button class="btn primary block" type="button" data-register>Зареєструватись заздалегідь</button>`;
+      ? meBox("зареєстровані")
+      : `<button class="btn primary block" type="button" data-register>Зареєструватись заздалегідь</button>
+         <p class="hint" style="margin:0;text-align:center">Вже реєструвались на іншому пристрої? <a href="#" data-login>Увійти</a></p>`;
   } else if (state.me && state.me.blocked) {
     status = `<div class="state warn">Вашу участь в аукціоні призупинено організатором. Зателефонуйте: ${esc(CONFIG.contactPhone)}.</div>`;
   } else {
@@ -166,7 +183,7 @@ function renderPanel(lot) {
     else if (state.me && state.bids.some((b) => b.uid === state.uid && !b.cancelled)) status = `<div class="state warn">Вашу ставку перебили. Можете підняти ціну.</div>`;
 
     if (iLead) {
-      controls = state.me ? `<div class="me-box"><span>Ви берете участь як <b>${esc(state.me.name)}</b></span></div>` : "";
+      controls = meBox();
     } else {
     const quick = [];
     const steps = hasLeader ? [1, 2, 5] : [0, 1, 3];
@@ -186,9 +203,7 @@ function renderPanel(lot) {
         </div>
         <span class="hint">Мінімум ${money(min)}, максимум ${money(max)} за одну ставку.${cdl > 0 ? ` Наступна ставка через <span data-cooldown>${Math.ceil(cdl / 1000)}</span> с.` : ""}</span>
       </form>
-      ${state.me
-        ? `<div class="me-box"><span>Ви берете участь як <b>${esc(state.me.name)}</b></span>${state.me.lastBidAt ? "" : `<a href="#" data-edit-me>Змінити дані</a>`}</div>`
-        : `<p class="hint" style="margin:0">Перед першою ставкою потрібно вказати ім'я та телефон.</p>`}
+      ${state.me ? meBox() : loginHint}
     `;
     }
   }
@@ -343,6 +358,15 @@ document.addEventListener("click", (e) => {
   if (b) { askBid(+b.dataset.bid); return; }
   if (e.target.closest("[data-edit-me]")) { e.preventDefault(); openReg(); return; }
   if (e.target.closest("[data-register]")) { state.pending = null; openReg(); return; }
+  if (e.target.closest("[data-login]")) { e.preventDefault(); state.pending = null; openReg("login"); return; }
+  if (e.target.closest("[data-set-pin]")) { e.preventDefault(); openPin(); return; }
+  if (e.target.closest("[data-logout]")) {
+    e.preventDefault();
+    if (confirm("Вийти з акаунта на цьому пристрої? Щоб повернутися, знадобляться номер телефону і PIN-код.")) state.fb.au.signOut(state.fb.auth);
+    return;
+  }
+  const tab = e.target.closest("[data-tab]");
+  if (tab) { setRegTab(tab.dataset.tab); return; }
   if (e.target.closest("[data-close]")) { e.target.closest("dialog").close(); }
 });
 document.addEventListener("submit", (e) => {
@@ -369,13 +393,97 @@ function askBid(amount) {
   dlg.showModal();
 }
 
-function openReg() {
+function setRegTab(tab) {
+  document.querySelectorAll("#regTabs [data-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+  $("#regForm").hidden = tab !== "reg";
+  $("#loginForm").hidden = tab !== "login";
+}
+
+function openReg(tab = "reg") {
+  const editing = Boolean(state.me);
+  $("#regTabs").hidden = editing;
+  $("#regTitle").textContent = editing ? "Ваші дані" : "Участь в аукціоні";
   $("#regName").value = state.me?.name || "";
   $("#regPhone").value = state.me?.phone || "";
-  $("#regAgree").checked = Boolean(state.me);
+  // Номер прив'язаний до входу з PIN, тому після встановлення PIN його змінювати не можна
+  $("#regPhone").readOnly = editing && hasPin();
+  $("#regPinField").hidden = editing;
+  $("#regAgreeRow").hidden = editing;
+  $("#regPin").value = "";
+  $("#regAgree").checked = editing;
+  $("#regSubmit").textContent = editing ? "Зберегти" : "Зареєструватись";
   $("#regErr").hidden = true;
+  $("#loginErr").hidden = true;
+  $("#loginPin").value = "";
+  setRegTab(editing ? "reg" : tab);
   $("#regDlg").showModal();
 }
+
+function openPin() {
+  $("#pinNew").value = ""; $("#pinRepeat").value = ""; $("#pinErr").hidden = true;
+  $("#pinDlg").showModal();
+}
+
+async function linkPin(phone, pin) {
+  const { au, auth } = state.fb;
+  const cred = au.EmailAuthProvider.credential(pinEmail(phone), pin);
+  const res = await au.linkWithCredential(auth.currentUser, cred);
+  state.user = res.user;
+}
+const pinError = (ex) => {
+  const c = ex?.code || "";
+  if (c.includes("email-already-in-use") || c.includes("credential-already-in-use")) return `Для цього номера PIN-код уже встановлено. Якщо ви його забули, зателефонуйте організатору: ${CONFIG.contactPhone}.`;
+  if (c.includes("weak-password")) return "PIN-код має містити 6 цифр.";
+  if (c.includes("network")) return "Немає зв'язку. Перевірте інтернет і спробуйте ще раз.";
+  return "Не вдалося встановити PIN-код. Спробуйте ще раз.";
+};
+
+$("#pinForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const err = (m) => { $("#pinErr").textContent = m; $("#pinErr").hidden = false; };
+  const pin = $("#pinNew").value.trim();
+  if (!/^\d{6}$/.test(pin)) return err("PIN-код має містити рівно 6 цифр.");
+  if (pin !== $("#pinRepeat").value.trim()) return err("PIN-коди не збігаються.");
+  if (!state.me) return err("Спершу зареєструйтесь.");
+  $("#pinSubmit").disabled = true;
+  try {
+    await linkPin(state.me.phone, pin);
+    $("#pinDlg").close();
+    toast("PIN-код встановлено. Тепер ви можете увійти з іншого пристрою.");
+    render();
+  } catch (ex) { console.error(ex); err(pinError(ex)); }
+  finally { $("#pinSubmit").disabled = false; }
+});
+
+$("#loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const err = (m) => { $("#loginErr").textContent = m; $("#loginErr").hidden = false; };
+  const phone = normalizePhone($("#loginPhone").value);
+  const pin = $("#loginPin").value.trim();
+  if (!phone) return err("Вкажіть правильний номер телефону.");
+  if (!/^\d{6}$/.test(pin)) return err("PIN-код має містити 6 цифр.");
+  const { au, auth, fs, db } = state.fb;
+  $("#loginSubmit").disabled = true;
+  try {
+    const res = await au.signInWithEmailAndPassword(auth, pinEmail(phone), pin);
+    state.user = res.user;
+    state.uid = res.user.uid;
+    const s = await fs.getDoc(fs.doc(db, "bidders", res.user.uid));
+    state.me = s.exists() ? s.data() : null;
+    $("#regDlg").close();
+    toast(state.me ? `Ви увійшли як ${state.me.name}.` : "Ви увійшли.");
+    render();
+    if (state.pending && state.me) { const a = state.pending; state.pending = null; askBid(a); }
+  } catch (ex) {
+    console.error(ex);
+    const c = ex?.code || "";
+    if (c.includes("too-many-requests")) err("Забагато спроб. Зачекайте кілька хвилин і спробуйте знову.");
+    else if (c.includes("network")) err("Немає зв'язку. Перевірте інтернет і спробуйте ще раз.");
+    else err("Невірний номер або PIN-код. Якщо ви ще не встановлювали PIN, зробіть це на пристрої, з якого реєструвались (посилання «Встановити PIN» біля вашого імені).");
+  } finally {
+    $("#loginSubmit").disabled = false;
+  }
+});
 
 $("#regForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -384,7 +492,11 @@ $("#regForm").addEventListener("submit", async (e) => {
   const err = (m) => { $("#regErr").textContent = m; $("#regErr").hidden = false; };
   if (name.length < 2) return err("Вкажіть ім'я та прізвище.");
   if (!phone) return err("Вкажіть правильний номер телефону, наприклад 096 123 45 67.");
+  const pin = $("#regPin").value.trim();
+  const isNew = !state.me;
+  if (isNew && !/^\d{6}$/.test(pin)) return err("Придумайте PIN-код рівно з 6 цифр.");
   if (!$("#regAgree").checked) return err("Потрібно погодитись з умовами.");
+  if (!isNew && hasPin() && phone !== state.me.phone) return err("Номер не можна змінити після встановлення PIN-коду. Зверніться до організатора.");
   const { fs, db } = state.fb;
   const ref = fs.doc(db, "bidders", state.uid);
   $("#regSubmit").disabled = true;
@@ -405,12 +517,18 @@ $("#regForm").addEventListener("submit", async (e) => {
     }
     await batch.commit();
     state.me = { ...(state.me || {}), ...data, lastBidAt: state.me?.lastBidAt ?? null };
+    // PIN встановлюємо вже після того, як сервер підтвердив, що номер вільний
+    let pinMsg = "";
+    if (isNew && !hasPin()) {
+      try { await linkPin(phone, pin); } catch (ex) { console.error(ex); pinMsg = " PIN-код не встановлено: " + pinError(ex); }
+    }
     $("#regDlg").close();
-    toast("Дані збережено.");
+    toast((isNew ? "Ви зареєстровані." : "Дані збережено.") + pinMsg);
+    render();
     if (state.pending) { const a = state.pending; state.pending = null; askBid(a); }
   } catch (ex) {
     console.error(ex);
-    if (ex?.code === "permission-denied") err(`Цей номер уже зареєстровано іншим учасником. Якщо це ваш номер (наприклад, ви раніше реєструвались з іншого пристрою), зателефонуйте організатору: ${CONFIG.contactPhone}.`);
+    if (ex?.code === "permission-denied") err(`Цей номер уже зареєстровано. Якщо це ваш номер, перейдіть на вкладку «Вже реєструвались» і увійдіть з PIN-кодом. Якщо PIN не встановлювали — зателефонуйте організатору: ${CONFIG.contactPhone}.`);
     else err("Не вдалося зберегти. Перевірте інтернет і спробуйте ще раз.");
   } finally {
     $("#regSubmit").disabled = false;
@@ -446,6 +564,7 @@ route();
     au.onAuthStateChanged(auth, (user) => {
       if (unsubMe) { unsubMe(); unsubMe = null; }
       state.uid = user ? user.uid : null;
+      state.user = user;
       state.me = undefined;
       if (!user) { au.signInAnonymously(auth).catch((e) => { console.error(e); notice("Не вдалося підключитись до аукціону. Оновіть сторінку.", true); }); return; }
       track("site");

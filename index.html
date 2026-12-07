@@ -54,23 +54,74 @@
 
 <!-- Реєстрація учасника -->
 <dialog id="regDlg">
-  <form class="dlg" id="regForm" novalidate>
-    <h2>Участь в аукціоні</h2>
-    <p class="hint" style="margin:0">Ці дані бачить лише організатор. Іншим учасникам показується ім'я та дві останні цифри телефону.</p>
+  <div class="dlg">
+    <div class="tabs" id="regTabs" role="tablist">
+      <button type="button" role="tab" data-tab="reg" aria-selected="true">Новий учасник</button>
+      <button type="button" role="tab" data-tab="login" aria-selected="false">Вже реєструвались</button>
+    </div>
+
+    <form id="regForm" class="dlg-body" novalidate>
+      <h2 id="regTitle">Участь в аукціоні</h2>
+      <p class="hint" style="margin:0">Ці дані бачить лише організатор. Іншим учасникам показується ім'я та дві останні цифри телефону.</p>
+      <div class="field">
+        <label for="regName">Ім'я та прізвище</label>
+        <input class="input" id="regName" autocomplete="name" maxlength="60" required>
+      </div>
+      <div class="field">
+        <label for="regPhone">Номер телефону</label>
+        <input class="input" id="regPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+380 __ ___ __ __" required>
+      </div>
+      <div class="field" id="regPinField">
+        <label for="regPin">Придумайте PIN-код (6 цифр)</label>
+        <input class="input" id="regPin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" pattern="[0-9]{6}" placeholder="••••••">
+        <span class="hint">З номером і PIN-кодом ви зможете увійти з іншого телефону чи комп'ютера й продовжити ставки.</span>
+      </div>
+      <label class="check" id="regAgreeRow"><input type="checkbox" id="regAgree" required>
+        <span>Розумію, що кожна ставка — це зобов'язання купити лот за цією ціною, якщо вона виявиться найвищою. Ставку не можна скасувати.</span></label>
+      <p class="err-text" id="regErr" hidden></p>
+      <div class="actions">
+        <button class="btn" type="button" data-close>Скасувати</button>
+        <button class="btn primary" type="submit" id="regSubmit">Зареєструватись</button>
+      </div>
+    </form>
+
+    <form id="loginForm" class="dlg-body" novalidate hidden>
+      <h2>Вхід</h2>
+      <p class="hint" style="margin:0">Вкажіть номер телефону та PIN-код, які ви задали під час реєстрації.</p>
+      <div class="field">
+        <label for="loginPhone">Номер телефону</label>
+        <input class="input" id="loginPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+380 __ ___ __ __">
+      </div>
+      <div class="field">
+        <label for="loginPin">PIN-код</label>
+        <input class="input" id="loginPin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="6" placeholder="••••••">
+      </div>
+      <p class="err-text" id="loginErr" hidden></p>
+      <div class="actions">
+        <button class="btn" type="button" data-close>Скасувати</button>
+        <button class="btn primary" type="submit" id="loginSubmit">Увійти</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- PIN-код для вже зареєстрованих -->
+<dialog id="pinDlg">
+  <form class="dlg" id="pinForm" novalidate>
+    <h2>PIN-код для входу</h2>
+    <p class="hint" style="margin:0">Придумайте PIN-код із 6 цифр. З вашим номером і цим PIN-кодом ви зможете увійти з іншого пристрою й продовжити ставки.</p>
     <div class="field">
-      <label for="regName">Ім'я та прізвище</label>
-      <input class="input" id="regName" autocomplete="name" maxlength="60" required>
+      <label for="pinNew">PIN-код</label>
+      <input class="input" id="pinNew" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" placeholder="••••••">
     </div>
     <div class="field">
-      <label for="regPhone">Номер телефону</label>
-      <input class="input" id="regPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+380 __ ___ __ __" required>
+      <label for="pinRepeat">Повторіть PIN-код</label>
+      <input class="input" id="pinRepeat" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" placeholder="••••••">
     </div>
-    <label class="check"><input type="checkbox" id="regAgree" required>
-      <span>Розумію, що кожна ставка — це зобов'язання купити лот за цією ціною, якщо вона виявиться найвищою. Ставку не можна скасувати.</span></label>
-    <p class="err-text" id="regErr" hidden></p>
+    <p class="err-text" id="pinErr" hidden></p>
     <div class="actions">
       <button class="btn" type="button" data-close>Скасувати</button>
-      <button class="btn primary" type="submit" id="regSubmit">Зареєструватись</button>
+      <button class="btn primary" type="submit" id="pinSubmit">Зберегти</button>
     </div>
   </form>
 </dialog>

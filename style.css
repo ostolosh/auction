@@ -222,3 +222,9 @@ table.t .n { text-align: right; white-space: nowrap; }
 .kpi { background: var(--surface-2); border-radius: 12px; padding: 12px 14px; }
 .kpi b { display: block; font: 600 24px/1.15 var(--f-display); margin-top: 2px; }
 .bar { height: 6px; border-radius: 3px; background: var(--accent); min-width: 2px; }
+
+.dlg-body { display: grid; gap: 14px; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--surface-2); border-radius: 12px; padding: 4px; gap: 4px; }
+.tabs button { border: 0; background: transparent; border-radius: 9px; min-height: 40px; font-weight: 600; cursor: pointer; color: var(--muted); }
+.tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+.me-links { display: flex; gap: 12px; flex-wrap: wrap; }
